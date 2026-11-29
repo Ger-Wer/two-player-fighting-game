@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Clash — a two-player fighting game</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1033; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  /* Read aloud, never shown: the status line screen readers announce. */
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #ui { position: fixed; inset: 0; pointer-events: none; font-family: Arial, Helvetica, sans-serif; color: #fff; }
+  .overlay { display: none; }
+  .overlay.show { display: block; }
+
+  /* --- HUD --- */
+  #hud { position: absolute; inset: 0; }
+  .name { position: absolute; top: 14px; font-family: "Arial Black", Arial, sans-serif; font-size: 26px; font-weight: 900; }
+  .name small { display: block; font-family: Arial, sans-serif; font-size: 15px; font-weight: 400; color: rgba(255,255,255,0.75); }
+  #name1 { left: 40px; color: #ffe9a8; text-align: left; }
+  #name2 { right: 40px; color: #d8ecff; text-align: right; }
+  .hpbar { position: absolute; top: 70px; width: 500px; height: 24px; background: rgba(0,0,0,0.65); border: 3px solid rgba(0,0,0,0.65); border-radius: 6px; overflow: hidden; }
+  #hpbar1 { left: 40px; }
+  #hpbar2 { right: 40px; }
+  .hpghost { position: absolute; top: 0; height: 100%; background: #e8e8e8; }
+  .hpfill { position: absolute; top: 0; height: 100%; }
+  #hp1-ghost, #hp1-fill { left: 0; }
+  #hp2-ghost, #hp2-fill { right: 0; }
+  #hp1-fill { background: linear-gradient(90deg, #ff5a2a, #7a1f2b); }
+  #hp2-fill { background: linear-gradient(90deg, #7a1f2b, #4f8fd0); }
+  .meter { position: absolute; top: 106px; width: 220px; height: 8px; background: rgba(0,0,0,0.65); border-radius: 4px; overflow: hidden; }
+  #meter1 { left: 40px; }
+  #meter2 { right: 40px; }
+  .meterfill { height: 100%; width: 0%; }
+  #meter1-fill { background: #ff9a3c; }
+  #meter2-fill { background: #7fb2e8; }
+  .meterfill.ready { background: #ffcf3f; }
+  .meterlabel { position: absolute; top: 120px; font-size: 13px; font-weight: bold; color: rgba(255,255,255,0.6); }
+  #meter1-label { left: 40px; }
+  #meter2-label { right: 40px; text-align: right; }
+  #timer { position: absolute; top: 50px; left: 606px; width: 68px; height: 68px; border: 3px solid #ffcf3f; border-radius: 50%; background: rgba(0,0,0,0.65); font-family: "Arial Black", Arial, sans-serif; font-size: 34px; font-weight: 900; line-height: 68px; text-align: center; }
+  #timer.low { color: #ff5a2a; }
+  #round-label { position: absolute; top: 26px; left: 0; width: 100%; text-align: center; font-size: 15px; font-weight: bold; color: rgba(255,255,255,0.75); }
+  .pips { position: absolute; top: 32px; }
+  #pips1 { left: 556px; }
+  #pips2 { right: 556px; }
+  .pip { display: inline-block; width: 14px; height: 14px; margin: 0 4px; border-radius: 50%; border: 2px solid rgba(0,0,0,0.6); background: rgba(255,255,255,0.18); }
+  .pip.won { background: #ffcf3f; }
+
+  /* --- Centre banner --- */
+  #banner { position: absolute; top: 240px; left: 0; width: 100%; text-align: center; text-shadow: 0 6px 24px rgba(0,0,0,0.7); }
+  #banner-main { font-family: "Arial Black", Arial, sans-serif; font-size: 92px; font-weight: 900; color: #fff; }
+  #banner-sub { font-size: 26px; font-weight: bold; color: rgba(255,255,255,0.9); margin-top: 8px; }
+
+  /* --- Title screen --- */
+  #title { position: absolute; inset: 0; background: rgba(10, 6, 20, 0.55); text-align: center; }
+  #title h1 { margin: 84px 0 0; font-family: "Arial Black", Arial, sans-serif; font-size: 110px; line-height: 0.95; font-weight: 900; color: #ff7a2f; text-shadow: 0 0 40px rgba(255,122,47,0.75); }
+  #title h1 span { color: #ffc46b; }
+  #title .tagline { margin-top: 18px; font-size: 24px; font-weight: bold; }
+  #title .versus { margin-top: 10px; font-size: 20px; color: rgba(255,255,255,0.85); }
+  .controls { display: flex; justify-content: center; gap: 90px; margin-top: 34px; text-align: left; }
+  .controls h2 { margin: 0 0 8px; font-size: 18px; }
+  #controls1 h2 { color: #ffc46b; }
+  #controls2 h2 { color: #9db8d6; }
+  .controls p { margin: 4px 0; font-size: 17px; }
+  #title .press { margin-top: 36px; font-size: 26px; font-weight: bold; color: #ffcf3f; animation: blink 1.1s steps(2) infinite; }
+  #title .keys { margin-top: 14px; font-size: 15px; color: rgba(255,255,255,0.6); }
+  @keyframes blink { 50% { opacity: 0.25; } }
+
+  /* --- Paused / match end --- */
+  #paused { position: absolute; inset: 0; background: rgba(10, 6, 20, 0.7); text-align: center; padding-top: 250px; }
+  #paused h1 { font-family: "Arial Black", Arial, sans-serif; font-size: 92px; font-weight: 900; color: #ffc46b; margin: 0; }
+  #paused p { font-size: 26px; font-weight: bold; color: rgba(255,255,255,0.9); }
+  #matchend { position: absolute; inset: 0; background: rgba(10, 6, 20, 0.6); text-align: center; padding-top: 220px; }
+  #matchend-title { font-family: "Arial Black", Arial, sans-serif; font-size: 92px; font-weight: 900; margin: 0; text-shadow: 0 6px 24px rgba(0,0,0,0.7); }
+  #matchend-sub { font-size: 26px; font-weight: bold; color: rgba(255,255,255,0.9); margin-top: 10px; }
+  #matchend-score { font-size: 24px; font-weight: bold; margin-top: 34px; }
+  #matchend .rematch { font-size: 20px; color: rgba(255,255,255,0.85); margin-top: 18px; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720" aria-label="Ember Clash: Pyra the Ember Fox fights Rook the Stone Sentinel. Player 1 uses A, D, W, S, F, G and H. Player 2 uses the arrow keys, comma, period and slash."></canvas>
+<div id="ui">
+  <div id="hud" class="overlay">
+    <div id="name1" class="name">PYRA<small>the Ember Fox</small></div>
+    <div id="name2" class="name">ROOK<small>the Stone Sentinel</small></div>
+    <div id="round-label">ROUND 1</div>
+    <div id="hpbar1" class="hpbar"><div id="hp1-ghost" class="hpghost"></div><div id="hp1-fill" class="hpfill"></div></div>
+    <div id="hpbar2" class="hpbar"><div id="hp2-ghost" class="hpghost"></div><div id="hp2-fill" class="hpfill"></div></div>
+    <div id="meter1" class="meter"><div id="meter1-fill" class="meterfill"></div></div>
+    <div id="meter2" class="meter"><div id="meter2-fill" class="meterfill"></div></div>
+    <div id="meter1-label" class="meterlabel">SPECIAL</div>
+    <div id="meter2-label" class="meterlabel">SPECIAL</div>
+    <div id="timer">60</div>
+    <div id="pips1" class="pips"><span id="pip1-0" class="pip"></span><span id="pip1-1" class="pip"></span></div>
+    <div id="pips2" class="pips"><span id="pip2-0" class="pip"></span><span id="pip2-1" class="pip"></span></div>
+  </div>
+  <div id="banner" class="overlay"><div id="banner-main"></div><div id="banner-sub"></div></div>
+  <div id="title" class="overlay show">
+    <h1>EMBER<br><span>CLASH</span></h1>
+    <div class="tagline">A two-player fighting game — one keyboard, two fighters</div>
+    <div class="versus">PYRA, the Ember Fox &nbsp;vs&nbsp; ROOK, the Stone Sentinel — first to 2 rounds</div>
+    <div class="controls">
+      <div id="controls1">
+        <h2>PLAYER 1 — PYRA</h2>
+        <p>A / D — move (double-tap to dash)</p>
+        <p>W — jump</p>
+        <p>S — block</p>
+        <p>F — jab &nbsp;&nbsp; G — kick</p>
+        <p>S + G — uppercut</p>
+        <p>H — special (full meter)</p>
+      </div>
+      <div id="controls2">
+        <h2>PLAYER 2 — ROOK</h2>
+        <p>← / → — move (double-tap to dash)</p>
+        <p>↑ — jump</p>
+        <p>↓ — block</p>
+        <p>, — jab &nbsp;&nbsp; . — kick</p>
+        <p>↓ + . — uppercut</p>
+        <p>/ — special (full meter)</p>
+      </div>
+    </div>
+    <div class="press">Press ENTER or click to FIGHT</div>
+    <div class="keys">P — pause &nbsp;&nbsp; R — restart &nbsp;&nbsp; M — sound on/off</div>
+  </div>
+  <div id="paused" class="overlay">
+    <h1>PAUSED</h1>
+    <p>Press P to keep fighting — R restarts the match</p>
+  </div>
+  <div id="matchend" class="overlay">
+    <h1 id="matchend-title"></h1>
+    <div id="matchend-sub"></div>
+    <div id="matchend-score"></div>
+    <div class="rematch">Press ENTER for a rematch</div>
+  </div>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
